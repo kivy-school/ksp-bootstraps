@@ -265,7 +265,7 @@ setup(
             rc_content += f'101 RCDATA "{payload_path.absolute().as_posix()}"\n'
 
         if icon_path and icon_path.exists():
-            rc_content += f'IDI_ICON1 ICON "{icon_path.absolute().as_posix()}"\n'
+            rc_content += f'1 ICON "{icon_path.absolute().as_posix()}"\n'
 
         if require_admin:
             manifest_content = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -480,3 +480,214 @@ int main(int argc, char** argv) {{
 }}
 """
         (build_dir / "main.c").write_text(content, encoding="utf-8")
+
+    @staticmethod
+    def write_uninstall_c(build_dir: Path, app_name: str) -> Path:
+        """Generates a standalone Win32 C uninstaller that reads uninstall.dat."""
+        safe_app_name = app_name.replace("\\", "\\\\").replace('"', '\\"')
+        content = f"""\
+#define _CRT_SECURE_NO_WARNINGS
+#define UNICODE
+#define _UNICODE
+#include <windows.h>
+#include <shellapi.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+
+static void TrimLineA(char* line) {{
+    size_t len = strlen(line);
+    while (len > 0 && (line[len - 1] == '\\r' || line[len - 1] == '\\n' || line[len - 1] == ' ' || line[len - 1] == '\\t')) {{
+        line[--len] = '\\0';
+    }}
+}}
+
+static int Utf8ToWide(const char* src, wchar_t* dst, int dstChars) {{
+    if (!src || dstChars <= 0) return 0;
+    return MultiByteToWideChar(CP_UTF8, 0, src, -1, dst, dstChars);
+}}
+
+static void StripTrailingSlash(wchar_t* path) {{
+    size_t len = wcslen(path);
+    while (len > 3 && (path[len - 1] == L'\\\\' || path[len - 1] == L'/')) {{
+        path[--len] = L'\\0';
+    }}
+}}
+
+static BOOL IsSafeInstallDir(const wchar_t* dir) {{
+    if (!dir) return FALSE;
+    size_t len = wcslen(dir);
+    if (len < 4) return FALSE;
+    /* Must not be a drive root like C:\\ */
+    if (len == 3 && dir[1] == L':' && (dir[2] == L'\\\\' || dir[2] == L'/')) return FALSE;
+    /* Reject bare UNC roots or relative paths */
+    if (!(dir[1] == L':' && (dir[2] == L'\\\\' || dir[2] == L'/'))) return FALSE;
+    return TRUE;
+}}
+
+static HKEY ParseHive(const wchar_t* name) {{
+    if (_wcsicmp(name, L"HKLM") == 0 || _wcsicmp(name, L"HKEY_LOCAL_MACHINE") == 0) return HKEY_LOCAL_MACHINE;
+    if (_wcsicmp(name, L"HKCU") == 0 || _wcsicmp(name, L"HKEY_CURRENT_USER") == 0) return HKEY_CURRENT_USER;
+    if (_wcsicmp(name, L"HKCR") == 0 || _wcsicmp(name, L"HKEY_CLASSES_ROOT") == 0) return HKEY_CLASSES_ROOT;
+    if (_wcsicmp(name, L"HKU") == 0 || _wcsicmp(name, L"HKEY_USERS") == 0) return HKEY_USERS;
+    return NULL;
+}}
+
+static void DeleteRegistryEntry(const wchar_t* spec) {{
+    const wchar_t* slash = wcschr(spec, L'\\\\');
+    if (!slash) return;
+    wchar_t hiveName[64];
+    size_t hiveLen = (size_t)(slash - spec);
+    if (hiveLen == 0 || hiveLen >= 64) return;
+    wcsncpy_s(hiveName, 64, spec, hiveLen);
+    hiveName[hiveLen] = L'\\0';
+    HKEY hive = ParseHive(hiveName);
+    if (!hive) return;
+    const wchar_t* subkey = slash + 1;
+    if (!subkey[0]) return;
+    RegDeleteTreeW(hive, subkey);
+}}
+
+static BOOL HasSilentFlag(void) {{
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!argv) return FALSE;
+    BOOL silent = FALSE;
+    for (int i = 1; i < argc; ++i) {{
+        if (_wcsicmp(argv[i], L"/S") == 0 || _wcsicmp(argv[i], L"--silent") == 0) {{
+            silent = TRUE;
+            break;
+        }}
+    }}
+    LocalFree(argv);
+    return silent;
+}}
+
+int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {{
+    (void)hInstance;
+    (void)hPrevInstance;
+    (void)lpCmdLine;
+    (void)nCmdShow;
+
+    BOOL silent = HasSilentFlag();
+
+    wchar_t exePath[MAX_PATH];
+    if (!GetModuleFileNameW(NULL, exePath, MAX_PATH)) return 1;
+
+    wchar_t exeDir[MAX_PATH];
+    wcscpy_s(exeDir, MAX_PATH, exePath);
+    wchar_t* lastSlash = wcsrchr(exeDir, L'\\\\');
+    if (!lastSlash) return 1;
+    *lastSlash = L'\\0';
+    StripTrailingSlash(exeDir);
+
+    wchar_t datPath[MAX_PATH];
+    swprintf_s(datPath, MAX_PATH, L"%s\\\\uninstall.dat", exeDir);
+
+    FILE* fp = _wfopen(datPath, L"rb");
+    if (!fp) {{
+        if (!silent) {{
+            MessageBoxW(
+                NULL,
+                L"Could not find uninstall.dat next to uninstall.exe.",
+                L"{safe_app_name} Uninstall",
+                MB_OK | MB_ICONERROR
+            );
+        }}
+        return 1;
+    }}
+
+    /* First pass: read APP and DIR for confirmation prompt */
+    wchar_t appName[256] = L"{safe_app_name}";
+    wchar_t installDir[MAX_PATH] = L"";
+    char line[4096];
+
+    while (fgets(line, sizeof(line), fp)) {{
+        TrimLineA(line);
+        if (strncmp(line, "APP=", 4) == 0) {{
+            Utf8ToWide(line + 4, appName, 256);
+        }} else if (strncmp(line, "DIR=", 4) == 0) {{
+            Utf8ToWide(line + 4, installDir, MAX_PATH);
+            StripTrailingSlash(installDir);
+        }}
+    }}
+
+    if (!installDir[0]) {{
+        wcscpy_s(installDir, MAX_PATH, exeDir);
+    }}
+
+    wchar_t title[320];
+    swprintf_s(title, 320, L"%s Uninstall", appName);
+
+    if (!silent) {{
+        wchar_t prompt[512];
+        swprintf_s(prompt, 512, L"Are you sure you want to completely remove %s and its shortcuts?", appName);
+        if (MessageBoxW(NULL, prompt, title, MB_YESNO | MB_ICONQUESTION) != IDYES) {{
+            fclose(fp);
+            return 0;
+        }}
+    }}
+
+    /* Second pass: remove shortcuts (FILE=) and registry trees (REG=) */
+    fseek(fp, 0, SEEK_SET);
+    while (fgets(line, sizeof(line), fp)) {{
+        TrimLineA(line);
+        wchar_t val[2048];
+        if (strncmp(line, "FILE=", 5) == 0) {{
+            if (Utf8ToWide(line + 5, val, 2048) > 0 && val[0]) {{
+                DeleteFileW(val);
+            }}
+        }} else if (strncmp(line, "REG=", 4) == 0) {{
+            if (Utf8ToWide(line + 4, val, 2048) > 0 && val[0]) {{
+                DeleteRegistryEntry(val);
+            }}
+        }}
+    }}
+    fclose(fp);
+
+    DeleteFileW(datPath);
+
+    if (!silent) {{
+        wchar_t doneMsg[512];
+        swprintf_s(doneMsg, 512, L"%s has been uninstalled.", appName);
+        MessageBoxW(NULL, doneMsg, title, MB_OK | MB_ICONINFORMATION);
+    }}
+
+    /* Schedule self-removal of the install directory after this process exits */
+    if (IsSafeInstallDir(installDir) && _wcsicmp(exeDir, installDir) == 0) {{
+        wchar_t tempDir[MAX_PATH];
+        if (!GetTempPathW(MAX_PATH, tempDir)) {{
+            wcscpy_s(tempDir, MAX_PATH, L"C:\\\\");
+        }}
+        SetCurrentDirectoryW(tempDir);
+
+        wchar_t cmdBuf[2048];
+        swprintf_s(
+            cmdBuf,
+            2048,
+            L"cmd.exe /c \\"ping -n 3 127.0.0.1 >nul & rmdir /s /q \\"%s\\"\\"",
+            installDir
+        );
+
+        STARTUPINFOW si;
+        PROCESS_INFORMATION pi;
+        ZeroMemory(&si, sizeof(si));
+        si.cb = sizeof(si);
+        si.dwFlags = STARTF_USESHOWWINDOW;
+        si.wShowWindow = SW_HIDE;
+        ZeroMemory(&pi, sizeof(pi));
+
+        if (CreateProcessW(NULL, cmdBuf, NULL, NULL, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, NULL, tempDir, &si, &pi)) {{
+            CloseHandle(pi.hProcess);
+            CloseHandle(pi.hThread);
+        }}
+    }}
+
+    return 0;
+}}
+"""
+        out_path = build_dir / "uninstall.c"
+        out_path.write_text(content, encoding="utf-8")
+        return out_path
+

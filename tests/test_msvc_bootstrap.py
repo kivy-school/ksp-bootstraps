@@ -117,7 +117,14 @@ class TestMsvcBootstrap(unittest.TestCase):
 
             rc = (dist_dir / "resources.rc").read_text(encoding="utf-8")
             self.assertIn("101 RCDATA", rc)
+            self.assertIn("1 ICON", rc)
             self.assertIn("1 24", rc)
+
+            from ksp_bootstraps.bootstraps.kivy.msvc_build_files import MsvcBuildFiles
+
+            uninst_c = MsvcBuildFiles.write_uninstall_c(dist_dir, "MyApp")
+            self.assertTrue(uninst_c.is_file())
+            self.assertIn("RegDeleteTreeW", uninst_c.read_text(encoding="utf-8"))
 
             with zipfile.ZipFile(dist_dir / "payload.zip") as zf:
                 names = set(zf.namelist())

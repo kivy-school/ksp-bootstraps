@@ -68,9 +68,13 @@ class KivyMsvcBuilder:
             return None
 
         print(f"[ksproject] Converting {src_icon.name} to Windows .ico format...")
-        img = Image.open(src_icon)
+        img = Image.open(src_icon).convert("RGBA")
+        if img.width < 256 or img.height < 256:
+            img = img.resize((256, 256), Image.Resampling.LANCZOS)
         img.save(
-            dest_ico, format="ICO", sizes=[(256, 256), (128, 128), (64, 64), (32, 32)]
+            dest_ico,
+            format="ICO",
+            sizes=[(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)],
         )
         return dest_ico
 
