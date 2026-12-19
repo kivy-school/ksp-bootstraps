@@ -152,6 +152,7 @@ class TestMsvcBootstrap(unittest.TestCase):
             self.assertIn('version = "1.2.3"', meta)
             self.assertIn('author = "Tester"', meta)
             self.assertIn('entrypoint = "my_app_demo"', meta)
+            self.assertIn('extract_dir = "env"', meta)
             self.assertNotIn("101 RCDATA", (dist_dir / "resources.rc").read_text(encoding="utf-8"))
 
 

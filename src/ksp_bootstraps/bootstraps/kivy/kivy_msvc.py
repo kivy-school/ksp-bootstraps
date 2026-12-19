@@ -201,7 +201,7 @@ include_tkinter = {incl_tk}
 
 [installer]
 install_dir = "%PROGRAMFILES%\\\\{self.package_name}"
-extract_dir = "."
+extract_dir = "env"
 create_desktop_shortcut = true
 create_start_menu_shortcut = true
 privacy_agreement_required = false
