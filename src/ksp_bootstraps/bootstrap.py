@@ -66,6 +66,18 @@ class XcodeProjectDelegate(Protocol):
 
     def xcode_generate(self, **kw): ...
 
+
+@runtime_checkable
+class MsvcProjectDelegate(Protocol):
+
+    @property
+    def py_version(self) -> str: ...
+
+    @property
+    def working_dir(self) -> Path: ...
+
+    def install_cpython(self) -> Path: ...
+
     
 
     

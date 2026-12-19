@@ -3,6 +3,7 @@ from pathlib import Path
 
 from .kivy_school.apple import MacOSProtocol, IosProtocol, AppleProtocol
 from .kivy_school.gradle import AndroidProtocol
+from .kivy_school.windows import WindowsProtocol
 
 class PyProjectProtocol(Protocol):
 
@@ -20,6 +21,9 @@ class KivySchoolProtocol(Protocol):
 
     @property
     def apple(self) -> AppleProtocol | None: ...
+
+    @property
+    def windows(self) -> WindowsProtocol | None: ...
 
     
 

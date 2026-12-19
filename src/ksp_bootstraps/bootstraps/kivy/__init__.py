@@ -1,5 +1,12 @@
-from ksp_bootstraps.bootstrap import BootstrapProtocol, ProjectDelegate, XcodeProjectDelegate, GradleProjectDelegate
+from ksp_bootstraps.bootstrap import (
+    BootstrapProtocol,
+    GradleProjectDelegate,
+    MsvcProjectDelegate,
+    ProjectDelegate,
+    XcodeProjectDelegate,
+)
 from .kivy_gradle import KivyGradleBuilder
+from .kivy_msvc import KivyMsvcBuilder
 from .kivy_xcode import KivyXcodeBuilder
 from ...platforms import Platform
 from ...pyproject_models.pyproject_toml import PyProjectTomlProtocol
@@ -29,6 +36,9 @@ class KivyBootstrap:
                 case "apple":
                     if isinstance(delegate, XcodeProjectDelegate):
                         return KivyXcodeBuilder(self.py_project, delegate).generate(**kw)
+                case "windows":
+                    if isinstance(delegate, MsvcProjectDelegate):
+                        return KivyMsvcBuilder(self.py_project, delegate).generate(**kw)
                 case _:
                     raise NotImplementedError(platform)
                 
