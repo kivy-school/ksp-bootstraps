@@ -191,6 +191,49 @@ class KivyMsvcBuilder:
                 "true" if getattr(self.windows, "include_tkinter", False) else "false"
             )
 
+            def _copy_doc(candidates: tuple[str, ...]) -> str | None:
+                for candidate_name in candidates:
+                    candidate_path = self.working_dir / candidate_name
+                    if candidate_path.is_file():
+                        shutil.copy2(candidate_path, dist_dir / candidate_name)
+                        return candidate_name
+                return None
+
+            license_name = (
+                _copy_doc(("LICENSE.txt", "LICENSE", "LICENSE.md", "LICENSE.rst"))
+                or "LICENSE.txt"
+            )
+            privacy_name = _copy_doc(
+                (
+                    "PRIVACY.txt",
+                    "PRIVACY",
+                    "PRIVACY.md",
+                    "PRIVACY.rst",
+                    "PRIVACY_POLICY.txt",
+                    "PRIVACY_POLICY.md",
+                    "PRIVACY_POLICY",
+                )
+            )
+            terms_name = _copy_doc(
+                (
+                    "TERMS.txt",
+                    "TERMS",
+                    "TERMS.md",
+                    "TERMS.rst",
+                    "TERMS_OF_SERVICE.txt",
+                    "TERMS_OF_SERVICE.md",
+                    "TERMS_OF_SERVICE",
+                    "EULA.txt",
+                    "EULA",
+                    "EULA.md",
+                )
+            )
+            extra_doc_lines = ""
+            if privacy_name:
+                extra_doc_lines += f'privacy_file = "{privacy_name}"\n'
+            if terms_name:
+                extra_doc_lines += f'terms_file = "{terms_name}"\n'
+
             metadata_content = f"""[app]
 name = "{self.app_name}"
 version = "{version}"
@@ -209,8 +252,8 @@ extract_dir = "env"
 create_desktop_shortcut = true
 create_start_menu_shortcut = true
 privacy_agreement_required = false
-license_file = "LICENSE.txt"
-require_admin = {"true" if req_admin else "false"}
+license_file = "{license_name}"
+{extra_doc_lines}require_admin = {"true" if req_admin else "false"}
 
 [[installer.registry_keys]]
 root = "HKLM"

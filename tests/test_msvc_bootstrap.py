@@ -147,6 +147,9 @@ class TestMsvcBootstrap(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _seed_fake_env(root)
+            (root / "LICENSE").write_text("Apache-2.0\n", encoding="utf-8")
+            (root / "PRIVACY.md").write_text("Privacy text\n", encoding="utf-8")
+            (root / "TERMS.txt").write_text("Terms text\n", encoding="utf-8")
             pp = _fake_pyproject()
             bootstrap = get_bootstrap("kivy", pp, _FakeDelegate(root))
             dist_dir = bootstrap.generate(
@@ -154,12 +157,18 @@ class TestMsvcBootstrap(unittest.TestCase):
             )
             assert dist_dir is not None
             self.assertTrue((dist_dir / "payload.zip").is_file())
+            self.assertTrue((dist_dir / "LICENSE").is_file())
+            self.assertTrue((dist_dir / "PRIVACY.md").is_file())
+            self.assertTrue((dist_dir / "TERMS.txt").is_file())
             meta = (dist_dir / "metadata.toml").read_text(encoding="utf-8")
             self.assertIn('name = "MyApp"', meta)
             self.assertIn('version = "1.2.3"', meta)
             self.assertIn('author = "Tester"', meta)
             self.assertIn('entrypoint = "my_app_demo"', meta)
             self.assertIn('extract_dir = "env"', meta)
+            self.assertIn('license_file = "LICENSE"', meta)
+            self.assertIn('privacy_file = "PRIVACY.md"', meta)
+            self.assertIn('terms_file = "TERMS.txt"', meta)
             self.assertNotIn("101 RCDATA", (dist_dir / "resources.rc").read_text(encoding="utf-8"))
 
 
