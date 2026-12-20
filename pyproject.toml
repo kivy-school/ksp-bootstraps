@@ -4,10 +4,8 @@ version = "0.0.4"
 description = "Add your description here"
 readme = "README.md"
 authors = [
-    {
-        name = "psychowasp", email = "psychowaspx@gmail.com",
-        name = "Kartavya Shukla", email = "novfensec@protonmail.com"
-    }
+    { name = "psychowasp", email = "psychowaspx@gmail.com" },
+    { name = "Kartavya Shukla", email = "novfensec@protonmail.com" }
 ]
 requires-python = ">=3.13"
 dependencies = [
