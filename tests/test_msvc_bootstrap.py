@@ -109,6 +109,7 @@ class TestMsvcBootstrap(unittest.TestCase):
             self.assertTrue((dist_dir / "resources.rc").is_file())
             self.assertTrue((dist_dir / "app.manifest").is_file())
             self.assertTrue((dist_dir / "payload.zip").is_file())
+            self.assertFalse((dist_dir / "payload_staging").exists())
             self.assertTrue((dist_dir / "assets" / "asset.txt").is_file())
 
             main_c = (dist_dir / "main.c").read_text(encoding="utf-8")
@@ -157,6 +158,7 @@ class TestMsvcBootstrap(unittest.TestCase):
             )
             assert dist_dir is not None
             self.assertTrue((dist_dir / "payload.zip").is_file())
+            self.assertFalse((dist_dir / "payload_staging").exists())
             self.assertTrue((dist_dir / "LICENSE").is_file())
             self.assertTrue((dist_dir / "PRIVACY.md").is_file())
             self.assertTrue((dist_dir / "TERMS.txt").is_file())

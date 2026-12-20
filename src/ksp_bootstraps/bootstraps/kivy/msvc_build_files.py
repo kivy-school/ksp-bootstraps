@@ -243,12 +243,16 @@ setup(
 
         payload_path = build_dir / "payload.zip"
         print("[ksproject] Assembling optimized zip archive...")
-        with zipfile.ZipFile(payload_path, "w", zipfile.ZIP_DEFLATED) as zf:
-            for root, _, files in os.walk(staging_dir):
-                for file in files:
-                    file_path = Path(root) / file
-                    arcname = file_path.relative_to(staging_dir)
-                    zf.write(file_path, arcname)
+        try:
+            with zipfile.ZipFile(payload_path, "w", zipfile.ZIP_DEFLATED) as zf:
+                for root, _, files in os.walk(staging_dir):
+                    for file in files:
+                        file_path = Path(root) / file
+                        arcname = file_path.relative_to(staging_dir)
+                        zf.write(file_path, arcname)
+        finally:
+            if staging_dir.exists():
+                shutil.rmtree(staging_dir, ignore_errors=True)
 
         return payload_path
 
