@@ -112,14 +112,23 @@ class TestMsvcBootstrap(unittest.TestCase):
             self.assertFalse((dist_dir / "payload_staging").exists())
             self.assertTrue((dist_dir / "assets" / "asset.txt").is_file())
 
+            import hashlib
+
             main_c = (dist_dir / "main.c").read_text(encoding="utf-8")
             self.assertIn("python313.zip", main_c)
             self.assertIn('PyUnicode_FromString("my_app_demo")', main_c)
+            expected_short_hash = hashlib.sha256(b"my_app_demo").hexdigest()[:12]
+            full_hash = hashlib.sha256(b"my_app_demo").hexdigest()
+            self.assertIn(f'"{expected_short_hash}"', main_c)
+            self.assertNotIn(full_hash, main_c)
 
             rc = (dist_dir / "resources.rc").read_text(encoding="utf-8")
             self.assertIn("101 RCDATA", rc)
             self.assertIn("1 ICON", rc)
             self.assertIn("1 24", rc)
+            manifest = (dist_dir / "app.manifest").read_text(encoding="utf-8")
+            self.assertIn('level="requireAdministrator"', manifest)
+            self.assertIn("<longPathAware", manifest)
 
             from ksp_bootstraps.bootstraps.kivy.msvc_build_files import MsvcBuildFiles
 
@@ -172,6 +181,80 @@ class TestMsvcBootstrap(unittest.TestCase):
             self.assertIn('privacy_file = "PRIVACY.md"', meta)
             self.assertIn('terms_file = "TERMS.txt"', meta)
             self.assertNotIn("101 RCDATA", (dist_dir / "resources.rc").read_text(encoding="utf-8"))
+
+    def test_prepare_payload_preserves_package_data_docs(self) -> None:
+        from ksp_bootstraps.bootstraps.kivy.msvc_build_files import MsvcBuildFiles
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env_dir = _seed_fake_env(root, package_name="carboninstaller")
+            data_dir = env_dir / "Lib" / "site-packages" / "carboninstaller" / "data"
+            data_dir.mkdir(parents=True, exist_ok=True)
+            (data_dir / "LICENSE.rst").write_text("License\n", encoding="utf-8")
+            (data_dir / "PRIVACY.md").write_text("Privacy\n", encoding="utf-8")
+            (data_dir / "TERMS.md").write_text("Terms\n", encoding="utf-8")
+            (data_dir / "docs").mkdir()
+            (data_dir / "docs" / "extra.html").write_text("<p>ok</p>", encoding="utf-8")
+
+            dist_dir = root / "project_dist" / "windows"
+            dist_dir.mkdir(parents=True, exist_ok=True)
+            payload_zip = MsvcBuildFiles.prepare_payload(
+                "carboninstaller",
+                dist_dir,
+                env_dir,
+                python_version="3.13.5",
+                optimize=False,
+                fmt="standalone",
+            )
+            with zipfile.ZipFile(payload_zip) as zf:
+                names = set(zf.namelist())
+            self.assertIn("Lib/site-packages/carboninstaller/data/LICENSE.rst", names)
+            self.assertIn("Lib/site-packages/carboninstaller/data/PRIVACY.md", names)
+            self.assertIn("Lib/site-packages/carboninstaller/data/TERMS.md", names)
+            self.assertIn("Lib/site-packages/carboninstaller/data/docs/extra.html", names)
+
+    def test_manifest_non_admin_still_enables_long_paths(self) -> None:
+        from ksp_bootstraps.bootstraps.kivy.msvc_build_files import MsvcBuildFiles
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dist_dir = Path(tmp)
+            MsvcBuildFiles.write_resources_rc(dist_dir, require_admin=False)
+            self.assertIn("1 24", (dist_dir / "resources.rc").read_text(encoding="utf-8"))
+            manifest = (dist_dir / "app.manifest").read_text(encoding="utf-8")
+            self.assertIn('level="asInvoker"', manifest)
+            self.assertIn("<longPathAware", manifest)
+
+    def test_prepare_payload_strips_staging_dir_from_pyc(self) -> None:
+        import marshal
+        import sys
+        from unittest import mock
+
+        from ksp_bootstraps.bootstraps.kivy.msvc_build_files import MsvcBuildFiles
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env_dir = _seed_fake_env(root)
+            dist_dir = root / "project_dist" / "windows"
+            dist_dir.mkdir(parents=True, exist_ok=True)
+            with mock.patch(
+                "ksp_bootstraps.bootstraps.kivy.msvc_build_files.subprocess.check_output",
+                return_value=sys.executable,
+            ):
+                payload_zip = MsvcBuildFiles.prepare_payload(
+                    "my_app_demo",
+                    dist_dir,
+                    env_dir,
+                    python_version="3.13.5",
+                    optimize=True,
+                    fmt="standalone",
+                )
+            with zipfile.ZipFile(payload_zip) as zf:
+                pyc_bytes = zf.read("Lib/site-packages/my_app_demo/__main__.pyc")
+            code = marshal.loads(pyc_bytes[16:])
+            self.assertNotIn("payload_staging", code.co_filename)
+            self.assertEqual(
+                code.co_filename, r"Lib\site-packages\my_app_demo\__main__.py"
+            )
 
 
 if __name__ == "__main__":

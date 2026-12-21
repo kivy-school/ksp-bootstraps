@@ -318,7 +318,8 @@ abstract class OptimizePythonTask : DefaultTask() {{
         val doCompile = shouldCompile.get()
 
         if (doCompile) {{
-            val compileProcess = ProcessBuilder("uv", "run", "--no-project", "--python", "{uv_py}", "python", "-m", "compileall", "-b", "-o", "2", "-j", "0", "-q", path)
+            val compileRoot = dir.absolutePath.trimEnd('/', '\\\\')
+            val compileProcess = ProcessBuilder("uv", "run", "--no-project", "--python", "{uv_py}", "python", "-m", "compileall", "-b", "-o", "2", "-j", "0", "-s", compileRoot, "-q", compileRoot)
                 .redirectErrorStream(true)
                 .start()
             val compileOutput = compileProcess.inputStream.bufferedReader().readText()
