@@ -99,7 +99,7 @@ if [ "$CONFIGURATION" = "Release" ]; then
             -o -name "*.pyi" -o -name "py.typed" \
         \) -delete
         echo "Release: byte-compiling site_packages with uv-managed Python __PY_VERSION__"
-        uv run --no-project --python __PY_VERSION__ python -m compileall -b -o 2 -j 0 -q -f "$STRIP_ROOT" || echo "warning: some files failed to byte-compile (syntax errors); they were never importable"
+        uv run --no-project --python __PY_VERSION__ python -m compileall -b -o 2 -j 0 -s "$STRIP_ROOT" -q -f "$STRIP_ROOT" || echo "warning: some files failed to byte-compile (syntax errors); they were never importable"
         find "$STRIP_ROOT" -type f -name "*.py" -delete
         find "$STRIP_ROOT" -type d -name "__pycache__" -prune -exec rm -rf {} +
     fi

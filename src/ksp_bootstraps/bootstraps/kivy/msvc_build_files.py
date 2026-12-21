@@ -170,6 +170,8 @@ setup(
                         "2",
                         "-j",
                         "0",
+                        "-s",
+                        str(staging_dir),
                         "-q",
                         str(staging_dir),
                     ],
@@ -216,7 +218,12 @@ setup(
             "scripts",
         }
 
+        protected_dir = (staged_sp / package_name / "data").resolve()
         for root, dirs, files in os.walk(staging_dir, topdown=False):
+            root_path = Path(root).resolve()
+            if root_path == protected_dir or protected_dir in root_path.parents:
+                continue
+
             for file in files:
                 p = Path(root) / file
                 if p.suffix in junk_exts:
@@ -271,21 +278,21 @@ setup(
         if icon_path and icon_path.exists():
             rc_content += f'1 ICON "{icon_path.absolute().as_posix()}"\n'
 
-        if require_admin:
-            manifest_content = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        exec_level = "requireAdministrator" if require_admin else "asInvoker"
+        manifest_content = f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
     <application>
-      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
-      <supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}"/>
-      <supportedOS Id="{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}"/>
-      <supportedOS Id="{35138b9a-5d96-4fbd-8e2d-a2440225f93a}"/>
+      <supportedOS Id="{{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}}"/>
+      <supportedOS Id="{{1f676c76-80e1-4239-95bb-83d0f6d0da78}}"/>
+      <supportedOS Id="{{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}}"/>
+      <supportedOS Id="{{35138b9a-5d96-4fbd-8e2d-a2440225f93a}}"/>
     </application>
   </compatibility>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false"/>
+        <requestedExecutionLevel level="{exec_level}" uiAccess="false"/>
       </requestedPrivileges>
     </security>
   </trustInfo>
@@ -293,12 +300,13 @@ setup(
       <windowsSettings>
           <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
           <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true</dpiAware>
+          <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
       </windowsSettings>
   </application>
 </assembly>"""
-            manifest_path = build_dir / "app.manifest"
-            manifest_path.write_text(manifest_content, encoding="utf-8")
-            rc_content += f'1 24 "{manifest_path.absolute().as_posix()}"\n'
+        manifest_path = build_dir / "app.manifest"
+        manifest_path.write_text(manifest_content, encoding="utf-8")
+        rc_content += f'1 24 "{manifest_path.absolute().as_posix()}"\n'
 
         (build_dir / "resources.rc").write_text(rc_content, encoding="utf-8")
 
@@ -308,7 +316,7 @@ setup(
 
         py_dll_ver = python_version.replace(".", "")[:3]
         py_zip = f"python{py_dll_ver}.zip"
-        package_name_hash = hashlib.sha256(package_name.encode("utf-8")).hexdigest()
+        package_name_hash = hashlib.sha256(package_name.encode("utf-8")).hexdigest()[:12]
 
         content = f"""\
 #define PY_SSIZE_T_CLEAN
