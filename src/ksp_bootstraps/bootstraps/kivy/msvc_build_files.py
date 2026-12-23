@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,27 @@ _CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 class MsvcBuildError(Exception):
     pass
+
+
+def _parse_win_version_tuple(version: str) -> tuple[int, int, int, int]:
+    """Parse a version string into a 4-part Windows VERSIONINFO numeric tuple."""
+    parts = [min(int(p), 65535) for p in re.findall(r"\d+", version)[:4]]
+    if not parts:
+        return (1, 0, 0, 0)
+    while len(parts) < 4:
+        parts.append(0)
+    return (parts[0], parts[1], parts[2], parts[3])
+
+
+def _escape_rc_string(value: str) -> str:
+    """Escape a string literal for inclusion inside a Win32 .rc file."""
+    return (
+        value.replace("\r", " ")
+        .replace("\n", " ")
+        .replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .strip()
+    )
 
 
 class MsvcBuildFiles:
@@ -269,14 +291,58 @@ setup(
         payload_path: Path | None = None,
         icon_path: Path | None = None,
         require_admin: bool = False,
+        version_info: dict[str, str] | None = None,
     ) -> None:
-        """Writes the MSVC resource script (.rc) and UAC manifest."""
+        """Writes the MSVC resource script (.rc), UAC/DPI/long-path manifest, and VERSIONINFO."""
         rc_content = ""
         if payload_path and payload_path.is_file():
             rc_content += f'101 RCDATA "{payload_path.absolute().as_posix()}"\n'
 
         if icon_path and icon_path.exists():
             rc_content += f'1 ICON "{icon_path.absolute().as_posix()}"\n'
+
+        if version_info:
+            file_ver_str = str(version_info.get("file_version") or "1.0.0")
+            prod_ver_str = str(version_info.get("product_version") or file_ver_str)
+            fv = _parse_win_version_tuple(file_ver_str)
+            pv = _parse_win_version_tuple(prod_ver_str)
+            string_entries = (
+                ("CompanyName", str(version_info.get("company_name") or "")),
+                ("FileDescription", str(version_info.get("file_description") or "")),
+                ("FileVersion", file_ver_str),
+                ("InternalName", str(version_info.get("internal_name") or "")),
+                ("LegalCopyright", str(version_info.get("legal_copyright") or "")),
+                ("OriginalFilename", str(version_info.get("original_filename") or "")),
+                ("ProductName", str(version_info.get("product_name") or "")),
+                ("ProductVersion", prod_ver_str),
+            )
+            value_lines = "\n".join(
+                f'            VALUE "{key}", "{_escape_rc_string(val)}"'
+                for key, val in string_entries
+            )
+            rc_content += (
+                f"\n1 VERSIONINFO\n"
+                f"FILEVERSION {fv[0]},{fv[1]},{fv[2]},{fv[3]}\n"
+                f"PRODUCTVERSION {pv[0]},{pv[1]},{pv[2]},{pv[3]}\n"
+                f"FILEFLAGSMASK 0x3FL\n"
+                f"FILEFLAGS 0x0L\n"
+                f"FILEOS 0x40004L\n"
+                f"FILETYPE 0x1L\n"
+                f"FILESUBTYPE 0x0L\n"
+                f"BEGIN\n"
+                f'    BLOCK "StringFileInfo"\n'
+                f"    BEGIN\n"
+                f'        BLOCK "040904B0"\n'
+                f"        BEGIN\n"
+                f"{value_lines}\n"
+                f"        END\n"
+                f"    END\n"
+                f'    BLOCK "VarFileInfo"\n'
+                f"    BEGIN\n"
+                f'        VALUE "Translation", 0x409, 1200\n'
+                f"    END\n"
+                f"END\n\n"
+            )
 
         exec_level = "requireAdministrator" if require_admin else "asInvoker"
         manifest_content = f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
