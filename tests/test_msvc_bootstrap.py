@@ -256,6 +256,53 @@ class TestMsvcBootstrap(unittest.TestCase):
                 code.co_filename, r"Lib\site-packages\my_app_demo\__main__.py"
             )
 
+    def test_write_resources_rc_emits_version_info(self) -> None:
+        from ksp_bootstraps.bootstraps.kivy.msvc_build_files import MsvcBuildFiles
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dist_dir = Path(tmp)
+            MsvcBuildFiles.write_resources_rc(
+                dist_dir,
+                require_admin=False,
+                version_info={
+                    "company_name": 'Acme "Labs" \\ Co',
+                    "file_description": "Demo\nApp",
+                    "file_version": "2.3.4rc1",
+                    "internal_name": "demo_app",
+                    "legal_copyright": "Copyright (c) Acme",
+                    "original_filename": "DemoApp.exe",
+                    "product_name": "DemoApp",
+                    "product_version": "2.3.4rc1",
+                },
+            )
+            rc = (dist_dir / "resources.rc").read_text(encoding="utf-8")
+            self.assertIn("1 VERSIONINFO", rc)
+            self.assertIn("FILEVERSION 2,3,4,1", rc)
+            self.assertIn("PRODUCTVERSION 2,3,4,1", rc)
+            self.assertIn('VALUE "CompanyName", "Acme \\"Labs\\" \\\\ Co"', rc)
+            self.assertIn('VALUE "FileDescription", "Demo App"', rc)
+            self.assertIn('VALUE "OriginalFilename", "DemoApp.exe"', rc)
+            self.assertIn('VALUE "ProductName", "DemoApp"', rc)
+            self.assertIn('VALUE "Translation", 0x409, 1200', rc)
+
+    def test_standalone_generate_includes_version_info_from_pyproject(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _seed_fake_env(root)
+            pp = _fake_pyproject()
+            pp.tool.kivy_school.windows.publisher = "Kivy School"
+            bootstrap = get_bootstrap("kivy", pp, _FakeDelegate(root))
+            dist_dir = bootstrap.generate(
+                platform="windows", fmt="standalone", variant="debug"
+            )
+            assert dist_dir is not None
+            rc = (dist_dir / "resources.rc").read_text(encoding="utf-8")
+            self.assertIn("1 VERSIONINFO", rc)
+            self.assertIn("FILEVERSION 1,2,3,0", rc)
+            self.assertIn('VALUE "CompanyName", "Kivy School"', rc)
+            self.assertIn('VALUE "FileDescription", "Demo Windows app"', rc)
+            self.assertIn('VALUE "OriginalFilename", "MyApp.exe"', rc)
+
 
 if __name__ == "__main__":
     unittest.main()

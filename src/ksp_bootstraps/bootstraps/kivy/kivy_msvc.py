@@ -178,15 +178,20 @@ class KivyMsvcBuilder:
         )
 
         req_admin = getattr(self.windows, "require_admin", False)
+        project_data = getattr(self.pyproject, "data", {}).get("project", {})
+        authors = project_data.get("authors", [])
+        author = (
+            authors[0].get("name", "")
+            if authors and isinstance(authors[0], dict)
+            else ""
+        )
+        publisher = str(getattr(self.windows, "publisher", None) or author)
+        desc = str(project_data.get("description", "") or "")
+        version = str(project_data.get("version", "1.0.0") or "1.0.0")
 
         if fmt == "payload":
             print("[ksproject] Generating metadata.toml for payload...")
             metadata_path = dist_dir / "metadata.toml"
-            project_data = getattr(self.pyproject, "data", {}).get("project", {})
-            authors = project_data.get("authors", [])
-            author = authors[0].get("name", "") if authors else ""
-            desc = project_data.get("description", "")
-            version = project_data.get("version", "1.0.0")
             incl_tk = (
                 "true" if getattr(self.windows, "include_tkinter", False) else "false"
             )
@@ -264,12 +269,23 @@ value_data = "{{install_dir}}"
 """
             metadata_path.write_text(metadata_content, encoding="utf-8")
 
+        version_info = {
+            "company_name": publisher,
+            "file_description": desc or self.app_name,
+            "file_version": version,
+            "internal_name": self.package_name,
+            "legal_copyright": f"Copyright (c) {publisher}" if publisher else "",
+            "original_filename": f"{self.app_name}.exe",
+            "product_name": self.app_name,
+            "product_version": version,
+        }
         MsvcBuildFiles.write_main_c(dist_dir, self.package_name, py_version)
         MsvcBuildFiles.write_resources_rc(
             dist_dir,
             payload_path if fmt == "standalone" else None,
             icon_path,
             req_admin,
+            version_info=version_info,
         )
 
         if self.windows and hasattr(self.windows, "include_files"):
